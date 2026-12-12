@@ -2,6 +2,13 @@
     <schema id="org.gnome.shell.extensions.clipboard-indicator-folders"
         path="/org/gnome/shell/extensions/clipboard-indicator-folders/">
 
+    <key name="folders" type="as">
+        <default>[]</default>
+        <summary>Folders the user created</summary>
+        <description>
+            Paths such as "Work/Clients". Kept so that an empty folder stays in the menu.
+        </description>
+    </key>
     <key name="import-history-from" type="s">
         <default>''</default>
         <summary>Directory of an extracted history archive for the extension to import</summary>

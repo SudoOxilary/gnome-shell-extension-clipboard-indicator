@@ -425,19 +425,27 @@ export class ClipboardEntry {
 
     #folder = null;
 
-    // A folder name with its spaces tidied, or null for no folder
-    static cleanFolderName (name) {
+    // A name with its spaces tidied and at most 40 characters, or null
+    static cleanName (name) {
         if (typeof name !== 'string') return null;
         const clean = [...name.replace(/\s+/g, ' ').trim()].slice(0, 40).join('').trim();
         return clean || null;
+    }
+
+    // A folder path such as "Work/Clients": each part is a cleaned name.
+    // Null for no folder
+    static cleanFolderPath (path) {
+        if (typeof path !== 'string') return null;
+        const parts = path.split('/').map(ClipboardEntry.cleanName).filter(part => part);
+        return parts.join('/') || null;
     }
 
     getFolder () {
         return this.#folder;
     }
 
-    setFolder (name) {
-        this.#folder = ClipboardEntry.cleanFolderName(name);
+    setFolder (path) {
+        this.#folder = ClipboardEntry.cleanFolderPath(path);
         if (this.#folder) this.#favorite = true;
     }
 
@@ -450,7 +458,7 @@ export class ClipboardEntry {
     }
 
     setTag (tag) {
-        this.#tag = ClipboardEntry.cleanFolderName(tag);
+        this.#tag = ClipboardEntry.cleanName(tag);
     }
 
     asBytes () {

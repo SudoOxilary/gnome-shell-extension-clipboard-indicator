@@ -18,8 +18,8 @@ This extension is also packaged by the community for many popular Linux distros
 * **Pin items** — Keep important clipboard entries at the top of the menu
 * **Search** — Find clipboard entries with text search, including regex
 * **Edit entries** — Modify existing text entries
-* **Folders** — Put clips in named folders. Folders sit with the pinned items and open with a click. A clip in a folder is pinned, so clearing or trimming the history never deletes it
-* **Tags** — Give a clip a short note, such as "staging password", shown next to it so you know what it is. Tags work inside folders too, and search finds them
+* **Folders** — Put clips in named folders. Folders sit with the pinned items and open with a click. An open folder has a button to make a folder inside it. A clip in a folder is pinned, so clearing or trimming the history never deletes it. A folder stays until you remove it, even when empty
+* **Tags** — Give a clip a short note, such as "staging password", shown next to it so you know what it is. Tagging a clip pins it. Tags work inside folders too, and search finds them
 * **Keyboard shortcuts** — Open/close menu, cycle through entries and activate actions without touching the mouse
 * **Auto-clear history** — Schedule automatic clipboard cleanup at regular intervals or at boot time
 * **Private mode** — Temporarily pause clipboard history when working with sensitive data
