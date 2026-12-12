@@ -82,6 +82,28 @@
     transition: color 150ms ease-in-out;
 }
 
+.ci-folder-header {
+    font-weight: bold;
+}
+
+.ci-folder-name {
+    max-width: 14em;
+}
+
+.ci-folder-count {
+    font-size: 0.8em;
+    font-weight: normal;
+    opacity: 0.6;
+    background-color: rgba(127, 127, 127, 0.2);
+    border-radius: 99px;
+    padding: 1px 7px;
+    margin: 0 6px;
+}
+
+.ci-folder-item {
+    padding-left: 32px;
+}
+
 .ci-tag-label {
     font-size: 0.8em;
     color: rgba(255, 255, 255, 0.6);
@@ -89,6 +111,14 @@
     border-radius: 4px;
     padding: 1px 6px;
     margin: 0 6px;
+}
+
+.ci-folder-dialog-title {
+    font-weight: bold;
+}
+
+.ci-folder-choice {
+    padding: 6px 12px;
 }
 
 .ci-edit-textbox {

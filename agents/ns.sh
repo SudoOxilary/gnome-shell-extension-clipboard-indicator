@@ -44,7 +44,7 @@ if (!globalThis.__kb) {
   };
 }
 globalThis.__ci = {
-  ind: () => Main.panel.statusArea.clipboardIndicator,
+  ind: () => Main.panel.statusArea.clipboardIndicatorFolders,
   open() { this.ind().menu.open(); return this.ind().menu.isOpen ? 'open' : 'not open'; },
   close() { this.ind().menu.close(); return this.ind().menu.isOpen ? 'still open' : 'closed'; },
   item(text) { return this.ind().clipItemsRadioGroup.find(m => m.entry.getStringValue() === text); },

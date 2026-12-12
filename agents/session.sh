@@ -8,9 +8,9 @@
 # The shell runs headless (no window on the host) with a 1280x800 virtual
 # monitor, in unsafe mode (enables org.gnome.Shell.Eval and Screenshot), on its
 # own private D-Bus, and with an empty XDG_CACHE_HOME so the clipboard history
-# starts empty and the real ~/.cache/clipboard-indicator@tudmotu.com is never
+# starts empty and the real ~/.cache/clipboard-indicator-folders@local is never
 # touched. It loads the extension from
-# ~/.local/share/gnome-shell/extensions/clipboard-indicator@tudmotu.com, so that
+# ~/.local/share/gnome-shell/extensions/clipboard-indicator-folders@local, so that
 # should be a symlink to this repository.
 #
 # State lives in $CI_AGENT_DIR (default: $XDG_RUNTIME_DIR/clipboard-indicator-agent):
@@ -58,7 +58,7 @@ start)
     # Report whether the extension loaded.
     state=$(DBUS_SESSION_BUS_ADDRESS="$(cat "$DIR/bus.txt")" timeout 10 gdbus call --session \
         -d org.gnome.Shell -o /org/gnome/Shell -m org.gnome.Shell.Eval \
-        "Main.panel.statusArea.clipboardIndicator ? 'extension loaded' : 'extension NOT loaded'")
+        "Main.panel.statusArea.clipboardIndicatorFolders ? 'extension loaded' : 'extension NOT loaded'")
     echo "session started: $DIR ($state)"
     ;;
 stop)

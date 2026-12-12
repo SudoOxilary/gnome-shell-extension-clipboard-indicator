@@ -18,7 +18,8 @@ This extension is also packaged by the community for many popular Linux distros
 * **Pin items** — Keep important clipboard entries at the top of the menu
 * **Search** — Find clipboard entries with text search, including regex
 * **Edit entries** — Modify existing text entries
-* **Tag entries** — Add custom labels to organize your clipboard
+* **Folders** — Put clips in named folders. Folders sit with the pinned items and open with a click. A clip in a folder is pinned, so clearing or trimming the history never deletes it
+* **Tags** — Give a clip a short note, such as "staging password", shown next to it so you know what it is. Tags work inside folders too, and search finds them
 * **Keyboard shortcuts** — Open/close menu, cycle through entries and activate actions without touching the mouse
 * **Auto-clear history** — Schedule automatic clipboard cleanup at regular intervals or at boot time
 * **Private mode** — Temporarily pause clipboard history when working with sensitive data
@@ -33,7 +34,8 @@ This extension is also packaged by the community for many popular Linux distros
 - `<Delete>` to delete an item
 - `v` to paste directly from menu
 - `p` to pin item
-- `t` to add a tag
+- `f` to move an item to a folder
+- `t` to tag an item with a short note saying what it is
 - `h` to preview image
 - `e` to edit entry
 
@@ -67,13 +69,13 @@ Pasting from the menu works by sending Shift+Insert to programs or Ctrl+Shift+In
 Installation via git is performed by cloning the repo into your local gnome-shell extensions directory (usually `~/.local/share/gnome-shell/extensions/`):
 
 ```bash
-$ git clone https://github.com/Tudmotu/gnome-shell-extension-clipboard-indicator.git <extensions-dir>/clipboard-indicator@tudmotu.com
+$ git clone https://github.com/Tudmotu/gnome-shell-extension-clipboard-indicator.git <extensions-dir>/clipboard-indicator-folders@local
 ```
 
 After cloning the repo, the extension is practically installed yet disabled. In order to enable it, run the following command:
 
 ```bash
-$ gnome-extensions enable clipboard-indicator@tudmotu.com
+$ gnome-extensions enable clipboard-indicator-folders@local
 ```
 
 ## ✅ GNOME Version Support

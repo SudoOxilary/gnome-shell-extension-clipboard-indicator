@@ -40,7 +40,8 @@ export class Registry {
                 this.writeEntryFile(entry);
             }
 
-            if (entry.getTag()) item.tag = entry.getTag();
+            if (entry.getFolder()) item.folder = entry.getFolder();
+            if (entry.getTag()) item.label = entry.getTag();
         }
 
         this.writeToFile(registryContent);
@@ -361,7 +362,11 @@ export class ClipboardEntry {
         }
 
         const entry = new ClipboardEntry(mimetype, bytes, favorite);
-        if (jsonEntry.tag) entry.setTag(jsonEntry.tag);
+        // Older versions stored a "tag": it becomes the folder
+        entry.setFolder(jsonEntry.folder ?? jsonEntry.tag);
+        // The tag that says what a clip is, stored as "label" so it is not
+        // mistaken for an old "tag"
+        entry.setTag(jsonEntry.label);
         return entry;
     }
 
@@ -396,8 +401,11 @@ export class ClipboardEntry {
         return this.#favorite;
     }
 
+    // A clip in a folder is always pinned, so it is never dropped from the
+    // history. Unpinning it takes it out of its folder
     set favorite (val) {
         this.#favorite = !!val;
+        if (!this.#favorite) this.#folder = null;
     }
 
     isText () {
@@ -415,6 +423,26 @@ export class ClipboardEntry {
         this.#cachedString = null;
     }
 
+    #folder = null;
+
+    // A folder name with its spaces tidied, or null for no folder
+    static cleanFolderName (name) {
+        if (typeof name !== 'string') return null;
+        const clean = [...name.replace(/\s+/g, ' ').trim()].slice(0, 40).join('').trim();
+        return clean || null;
+    }
+
+    getFolder () {
+        return this.#folder;
+    }
+
+    setFolder (name) {
+        this.#folder = ClipboardEntry.cleanFolderName(name);
+        if (this.#folder) this.#favorite = true;
+    }
+
+    // A short note saying what the clip is. It is shown next to the clip and
+    // is separate from its folder
     #tag = null;
 
     getTag () {
@@ -422,7 +450,7 @@ export class ClipboardEntry {
     }
 
     setTag (tag) {
-        this.#tag = tag || null;
+        this.#tag = ClipboardEntry.cleanFolderName(tag);
     }
 
     asBytes () {

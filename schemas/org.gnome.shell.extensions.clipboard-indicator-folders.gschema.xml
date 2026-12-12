@@ -1,6 +1,6 @@
 <schemalist gettext-domain="gnome-shell-extensions">
-    <schema id="org.gnome.shell.extensions.clipboard-indicator"
-        path="/org/gnome/shell/extensions/clipboard-indicator/">
+    <schema id="org.gnome.shell.extensions.clipboard-indicator-folders"
+        path="/org/gnome/shell/extensions/clipboard-indicator-folders/">
 
     <key name="import-history-from" type="s">
         <default>''</default>
@@ -291,7 +291,7 @@
     </key>
     <key name="show-tag-button" type="b">
         <default>true</default>
-        <summary>Show the tag button on each item</summary>
+        <summary>Show the folder button on each item</summary>
     </key>
     <key name="show-pin-button" type="b">
         <default>true</default>

@@ -5,7 +5,7 @@ Notes for AI coding agents working on Clipboard Indicator, a GNOME Shell extensi
 ## Project layout
 
 - `extension.js`: the panel indicator, the menu, clipboard tracking and pasting
-- `registry.js`: history storage (`~/.cache/clipboard-indicator@tudmotu.com/registry.txt`) and the `ClipboardEntry` class
+- `registry.js`: history storage (`~/.cache/clipboard-indicator-folders@local/registry.txt`) and the `ClipboardEntry` class
 - `prefs.js`: the preferences window. It runs in a separate GTK process, not in GNOME Shell
 - `keyboard.js`: the virtual keyboard used to send the paste keys
 - `compat.js`: helpers for API differences between supported GNOME versions
@@ -30,7 +30,7 @@ Do not use `make nested-session` for automated testing. It opens a devkit window
 
 - Developed against GNOME Shell 51. The scripts use `--headless`, `--virtual-monitor` and `--unsafe-mode`
 - `gdbus` (glib2). `gedit`, for `seed-history.sh`
-- `~/.local/share/gnome-shell/extensions/clipboard-indicator@tudmotu.com` must be a symlink to this repository, and the extension must be enabled in the user's GNOME settings. The nested shell loads whatever is checked out
+- `~/.local/share/gnome-shell/extensions/clipboard-indicator-folders@local` must be a symlink to this repository, and the extension must be enabled in the user's GNOME settings. The nested shell loads whatever is checked out
 
 ### Workflow
 
@@ -50,7 +50,7 @@ agents/session.sh stop
 - GNOME Shell cannot reload an extension. After editing the code or switching branches, restart the session: `agents/session.sh start` stops the old one first
 - `agents/session.sh status` exits 1 when no session is running
 - State, logs and screenshots live in `$CI_AGENT_DIR`, by default `$XDG_RUNTIME_DIR/clipboard-indicator-agent`
-- `shell.log` there holds GNOME Shell's output, including the extension's `console.log` and `JS ERROR` lines. Check it after every test. The extension normally logs nothing. "Could not load extension" lines for other folders, such as backup copies named `clipboard-indicator@tudmotu.com~`, come from the user's extensions directory and can be ignored
+- `shell.log` there holds GNOME Shell's output, including the extension's `console.log` and `JS ERROR` lines. Check it after every test. The extension normally logs nothing. "Could not load extension" lines for other folders, such as backup copies named `clipboard-indicator-folders@local~`, come from the user's extensions directory and can be ignored
 - Stop the session when you are done
 
 ### Testing settings
@@ -60,8 +60,8 @@ By default the nested shell shares the user's dconf settings with their real ses
 ```sh
 GSETTINGS_BACKEND=memory agents/session.sh start   # prints "extension NOT loaded": expected here
 . agents/ns.sh
-E "Main.extensionManager.enableExtension('clipboard-indicator@tudmotu.com')"; pause 2
-E "globalThis.__s = Main.extensionManager.lookup('clipboard-indicator@tudmotu.com').stateObj.getSettings(); 'ok'"
+E "Main.extensionManager.enableExtension('clipboard-indicator-folders@local')"; pause 2
+E "globalThis.__s = Main.extensionManager.lookup('clipboard-indicator-folders@local').stateObj.getSettings(); 'ok'"
 E "__s.set_boolean('cache-only-favorites', true); 'ok'"
 ```
 
@@ -75,9 +75,9 @@ Always take screenshots of the states a test exercised, such as the menu, a dial
 
 ### Rules
 
-- Never touch the user's real `~/.cache/clipboard-indicator@tudmotu.com`. The session gets its own `XDG_CACHE_HOME`, so leave that in place
+- Never touch the user's real `~/.cache/clipboard-indicator-folders@local`. The session gets its own `XDG_CACHE_HOME`, so leave that in place
 - The nested shell shares the user's dconf settings with their real session. Do not run `gsettings set`, `dconf write`, or `gnome-extensions enable/disable` while testing
-- To disable and re-enable the extension inside the session, use `E "Main.extensionManager.lookup('clipboard-indicator@tudmotu.com').stateObj.disable()"`, and `.enable()` to turn it back on. This bypasses the extension manager, so `lookup(...).state` still reports enabled. Check `Main.panel.statusArea.clipboardIndicator` instead, which is undefined while disabled. Wait about 1.5 s after `enable()` before using the indicator
+- To disable and re-enable the extension inside the session, use `E "Main.extensionManager.lookup('clipboard-indicator-folders@local').stateObj.disable()"`, and `.enable()` to turn it back on. This bypasses the extension manager, so `lookup(...).state` still reports enabled. Check `Main.panel.statusArea.clipboardIndicatorFolders` instead, which is undefined while disabled. Wait about 1.5 s after `enable()` before using the indicator
 - The extension's own settings object writes to that same dconf. Never change a setting in a normal session: some settings make the user's real session rewrite their real history file. "Cache only pinned items", for example, drops every unpinned entry from it. Use the in-memory backend described under "Testing settings"
 
 ### Gotchas

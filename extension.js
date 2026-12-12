@@ -73,7 +73,7 @@ export default class ClipboardIndicatorExtension extends Extension {
             uuid: this.uuid
         });
 
-        Main.panel.addToStatusArea('clipboardIndicator', this.clipboardIndicator, 1);
+        Main.panel.addToStatusArea('clipboardIndicatorFolders', this.clipboardIndicator, 1);
     }
 
     disable () {
@@ -84,13 +84,15 @@ export default class ClipboardIndicatorExtension extends Extension {
 }
 
 const ClipboardIndicator = GObject.registerClass({
-    GTypeName: 'ClipboardIndicator'
+    GTypeName: 'ClipboardIndicatorFolders'
 }, class ClipboardIndicator extends PanelMenu.Button {
     #refreshInProgress = false;
     #_imagePreviewOverlay = null;
     #moveFirstOnClose = [];
     #moveFirstClosedId = 0;
     #historyLoaded = false;
+    #folderHeaders = new Map(); // folder name -> its header row in the pinned section
+    #openFolders = new Set();   // names of the folders shown expanded
 
     destroy () {
         this._destroyed = true;
@@ -436,6 +438,8 @@ const ClipboardIndicator = GObject.registerClass({
             return;
         }
 
+        this.#layoutFavorites();
+
         // Remove empty-state if items exist
         if (this.clipItemsRadioGroup.length > 0 &&
             this.menu.box.contains(this.emptyStateSection)) {
@@ -524,31 +528,37 @@ const ClipboardIndicator = GObject.registerClass({
         let searchedText = this.searchEntry.get_text();
         if (!CASE_SENSITIVE_SEARCH) searchedText = searchedText.toLowerCase();
 
-        if(searchedText === '') {
-            this._getAllIMenuItems().forEach(function(mItem){
-                mItem.actor.visible = true;
-            });
+        let re = null;
+        if (searchedText !== '' && REGEX_SEARCH) {
+            try {
+                re = new RegExp(searchedText, 'm' + (CASE_SENSITIVE_SEARCH ? '' : 'i'));
+            } catch (e) {
+                return; // An unfinished pattern: keep the current results
+            }
         }
-        else {
+
         this._getAllIMenuItems().forEach((mItem) => {
+            let isMatching = true;
+            if (searchedText !== '') {
                 let text = mItem.clipContents;
+                let folder = mItem.entry.getFolder() || '';
                 let tag = mItem.entry.getTag() || '';
                 if (!CASE_SENSITIVE_SEARCH) {
                     text = text.toLowerCase();
+                    folder = folder.toLowerCase();
                     tag = tag.toLowerCase();
                 }
 
-                let isMatching = false;
-                if (REGEX_SEARCH) {
-                    const flags = 'm' + (CASE_SENSITIVE_SEARCH ? '' : 'i');
-                    const re = new RegExp(searchedText, flags);
-                    isMatching = re.test(text) || re.test(tag);
-                } else {
-                    isMatching = text.includes(searchedText) || tag.includes(searchedText);
-                }
-                mItem.actor.visible = isMatching;
-            });
-        }
+                isMatching = re
+                    ? re.test(text) || re.test(folder) || re.test(tag)
+                    : text.includes(searchedText) || folder.includes(searchedText) || tag.includes(searchedText);
+            }
+            mItem._searchHidden = !isMatching;
+            mItem.actor.visible = isMatching;
+        });
+
+        // Folders open up to show what matched
+        this.#layoutFavorites();
     }
 
     _truncate (string, length) {
@@ -676,6 +686,9 @@ const ClipboardIndicator = GObject.registerClass({
                 case Clutter.KEY_t:
                     this.#showTagDialog(menuItem, true);
                     return Clutter.EVENT_STOP;
+                case Clutter.KEY_f:
+                    this.#showFolderDialog(menuItem, true);
+                    return Clutter.EVENT_STOP;
                 case Clutter.KEY_KP_Enter:
                 case Clutter.KEY_Return:
                     if (PASTE_ON_SELECT) {
@@ -693,14 +706,7 @@ const ClipboardIndicator = GObject.registerClass({
         if (asOldest) this.clipItemsRadioGroup.unshift(menuItem);
         else this.clipItemsRadioGroup.push(menuItem);
 
-        if (entry.getTag()) {
-            menuItem.tagLabel = new St.Label({
-                text: entry.getTag(),
-                style_class: 'ci-tag-label',
-                y_align: Clutter.ActorAlign.CENTER,
-            });
-            menuItem.actor.add_child(menuItem.tagLabel);
-        }
+        this.#updateTagLabel(menuItem);
 
         menuItem.actionsSpacer = new St.Widget({
             x_expand: true,
@@ -785,21 +791,36 @@ const ClipboardIndicator = GObject.registerClass({
         menuItem.actor.add_child(menuItem.pasteBtn);
 
         // Tag button
-        const tagIcon = new St.Icon({
-            icon_name: 'user-bookmarks-symbolic',
-            style_class: 'system-status-icon',
-        });
-
         menuItem.tagBtn = new St.Button({
             style_class: 'ci-action-btn',
             can_focus: true,
-            child: tagIcon,
+            accessible_name: _('Tag'),
+            child: new St.Icon({
+                icon_name: 'user-bookmarks-symbolic',
+                style_class: 'system-status-icon',
+            }),
             visible: SHOW_TAG_BUTTON,
             x_expand: false,
             y_expand: true,
         });
-        menuItem.tagBtn.connect('clicked', () => this.#showTagDialog(menuItem));
+        menuItem.tagBtn.connect('clicked', () => this.#showTagDialog(menuItem, true));
         menuItem.actor.add_child(menuItem.tagBtn);
+
+        // Folder button
+        menuItem.folderBtn = new St.Button({
+            style_class: 'ci-action-btn',
+            can_focus: true,
+            accessible_name: _('Move to folder'),
+            child: new St.Icon({
+                icon_name: 'folder-symbolic',
+                style_class: 'system-status-icon',
+            }),
+            visible: SHOW_TAG_BUTTON,
+            x_expand: false,
+            y_expand: true,
+        });
+        menuItem.folderBtn.connect('clicked', () => this.#showFolderDialog(menuItem, true));
+        menuItem.actor.add_child(menuItem.folderBtn);
 
         // Delete button
         let icon = new St.Icon({
@@ -900,7 +921,7 @@ const ClipboardIndicator = GObject.registerClass({
         }
     }
 
-    _removeEntry (menuItem, event, deferUpdates = false) {
+    _removeEntry (menuItem, event, deferUpdates = false, keepImageFile = false) {
         let itemIdx = this.clipItemsRadioGroup.indexOf(menuItem);
 
         if(event === 'delete' && menuItem.currentlySelected) {
@@ -910,7 +931,7 @@ const ClipboardIndicator = GObject.registerClass({
         menuItem.destroy();
         this.clipItemsRadioGroup.splice(itemIdx,1);
 
-        if (menuItem.entry.isImage()) {
+        if (menuItem.entry.isImage() && !keepImageFile) {
             this.registry.deleteEntryFile(menuItem.entry);
         }
 
@@ -1008,7 +1029,13 @@ const ClipboardIndicator = GObject.registerClass({
                 const value = entry.getStringValue();
                 const item = current.get(value);
                 if (item) {
+                    const folder = entry.getFolder();
                     if (entry.isFavorite() && !item.entry.isFavorite()) this._favoriteToggle(item);
+                    if (folder && !item.entry.getFolder()) item.entry.setFolder(folder);
+                    if (entry.getTag() && !item.entry.getTag()) {
+                        item.entry.setTag(entry.getTag());
+                        this.#updateTagLabel(item);
+                    }
                 }
                 else if (!added.has(value)) {
                     added.add(value);
@@ -1017,6 +1044,7 @@ const ClipboardIndicator = GObject.registerClass({
             }
             this._updateCache();
             this._removeOldestEntries();
+            this.#showElements();
         }
         catch (e) {
             console.error('Clipboard Indicator: could not import history', e);
@@ -1099,7 +1127,8 @@ const ClipboardIndicator = GObject.registerClass({
     }
 
     _moveItemFirst (item) {
-        this._removeEntry(item);
+        // The entry stays in the history, so keep its cached image
+        this._removeEntry(item, undefined, false, true);
         this._addEntry(item.entry, item.currentlySelected, false);
         this._updateCache();
     }
@@ -1139,8 +1168,11 @@ const ClipboardIndicator = GObject.registerClass({
         return this.clipItemsRadioGroup.find(item => item.currentlySelected);
     }
 
+    // The clips in the menu, without the folder headers
     _getAllIMenuItems () {
-        return this.historySection._getMenuItems().concat(this.favoritesSection._getMenuItems());
+        return this.historySection._getMenuItems()
+            .concat(this.favoritesSection._getMenuItems())
+            .filter(mItem => mItem.entry);
     }
 
     _setupListener () {
@@ -1511,6 +1543,7 @@ const ClipboardIndicator = GObject.registerClass({
                 this._setEntryLabel(mItem);
                 mItem.pasteBtn.visible = PASTE_BUTTON;
                 mItem.icoBtn.visible = SHOW_DELETE_BUTTON;
+                mItem.folderBtn.visible = SHOW_TAG_BUTTON;
                 mItem.tagBtn.visible = SHOW_TAG_BUTTON;
                 mItem.icofavBtn.visible = SHOW_PIN_BUTTON;
                 if (mItem.editBtn) mItem.editBtn.visible = SHOW_EDIT_BUTTON;
@@ -1818,68 +1851,349 @@ const ClipboardIndicator = GObject.registerClass({
         });
     }
 
-    #showTagDialog (menuItem, reopenOnClose = false) {
-        const dialog = new ModalDialog.ModalDialog({ destroyOnClose: true });
+    // Folder names in use, sorted
+    #folderNames () {
+        const names = new Set(this.clipItemsRadioGroup
+            .map(mItem => mItem.entry.getFolder())
+            .filter(name => name));
+        return [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    }
 
-        const onDialogClose = () => {
-            if (reopenOnClose) {
-                this._focusItemOnOpen = menuItem;
-                this.menu.open();
+    // The name to use for a folder: an existing folder whose name differs
+    // only in case, so "work" and "Work" don't become two folders
+    #folderNameFor (name) {
+        name = ClipboardEntry.cleanFolderName(name);
+        if (!name) return null;
+        const lower = name.toLocaleLowerCase();
+        return this.#folderNames().find(existing => existing.toLocaleLowerCase() === lower) ?? name;
+    }
+
+    // Puts the pinned section in order: each folder's header followed by its
+    // clips, folders sorted by name, then the pinned clips in no folder. It
+    // works only from the entries, so it can be run any number of times
+    #layoutFavorites () {
+        if (this._destroyed || !this.favoritesSection) return;
+
+        const searching = !!this.searchEntry && this.searchEntry.get_text() !== '';
+        const folders = new Map();
+        const loose = [];
+        for (const mItem of this.favoritesSection._getMenuItems()) {
+            if (!mItem.entry) continue;
+            const name = mItem.entry.getFolder();
+            if (!name) {
+                loose.push(mItem);
+                continue;
             }
+            if (!folders.has(name)) folders.set(name, []);
+            folders.get(name).push(mItem);
+        }
+
+        // Drop the headers of folders that have no clips left
+        for (const [name, header] of this.#folderHeaders) {
+            if (folders.has(name)) continue;
+            this.#folderHeaders.delete(name);
+            this.#openFolders.delete(name);
+            header.destroy();
+        }
+
+        let position = 0;
+        for (const name of this.#folderNames().filter(name => folders.has(name))) {
+            const items = folders.get(name);
+            const header = this.#folderHeaders.get(name) ?? this.#createFolderHeader(name);
+            const open = searching || this.#openFolders.has(name);
+
+            header.countLabel.text = `${items.length}`;
+            header.arrow.icon_name = open ? 'pan-down-symbolic' : 'pan-end-symbolic';
+            header.actor.visible = !searching || items.some(mItem => !mItem._searchHidden);
+            this.favoritesSection.moveMenuItem(header, position++);
+
+            for (const mItem of items) {
+                mItem.add_style_class_name('ci-folder-item');
+                mItem.actor.visible = open && !mItem._searchHidden;
+                this.favoritesSection.moveMenuItem(mItem, position++);
+            }
+        }
+
+        for (const mItem of loose) {
+            mItem.remove_style_class_name('ci-folder-item');
+            mItem.actor.visible = !mItem._searchHidden;
+        }
+    }
+
+    #createFolderHeader (name) {
+        const header = new PopupMenu.PopupBaseMenuItem({ style_class: 'ci-folder-header' });
+        header.folderName = name;
+
+        header.add_child(new St.Icon({
+            icon_name: 'folder-symbolic',
+            style_class: 'clipboard-menu-icon',
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        header.nameLabel = new St.Label({
+            text: name,
+            style_class: 'ci-folder-name',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        header.add_child(header.nameLabel);
+        header.label_actor = header.nameLabel;
+        header.countLabel = new St.Label({
+            style_class: 'ci-folder-count',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        header.add_child(header.countLabel);
+        header.add_child(new St.Widget({ x_expand: true }));
+
+        const addButton = (iconName, accessibleName, onClick) => {
+            const button = new St.Button({
+                style_class: 'ci-action-btn',
+                can_focus: true,
+                accessible_name: accessibleName,
+                child: new St.Icon({ icon_name: iconName, style_class: 'system-status-icon' }),
+                x_expand: false,
+                y_expand: true,
+            });
+            button.connect('clicked', onClick);
+            header.add_child(button);
+        };
+        addButton('document-edit-symbolic', _('Rename folder'),
+            () => this.#showRenameFolderDialog(header.folderName));
+        addButton('list-remove-symbolic', _('Remove folder (its clips stay pinned)'),
+            () => this.#removeFolder(header.folderName));
+
+        header.arrow = new St.Icon({
+            icon_name: 'pan-end-symbolic',
+            style_class: 'popup-menu-arrow',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        header.add_child(header.arrow);
+
+        // Clicking the header opens or closes the folder, and keeps the menu open
+        header.activate = () => {
+            if (this.#openFolders.has(header.folderName))
+                this.#openFolders.delete(header.folderName);
+            else
+                this.#openFolders.add(header.folderName);
+            this.#layoutFavorites();
         };
 
+        header.connect('key-focus-in', () => {
+            AnimationUtils.ensureActorVisibleInScrollView(this.favoritesScrollView, header);
+        });
+
+        this.favoritesSection.addMenuItem(header);
+        this.#folderHeaders.set(name, header);
+        return header;
+    }
+
+    // Puts a clip in a folder, which pins it, or takes it out with null. It
+    // stays pinned when taken out
+    #setItemFolder (menuItem, name) {
+        if (this._destroyed || !this.clipItemsRadioGroup.includes(menuItem)) return;
+
+        const entry = menuItem.entry;
+        const wasPinned = entry.isFavorite();
+        entry.setFolder(this.#folderNameFor(name));
+        if (entry.getFolder()) this.#openFolders.add(entry.getFolder());
+
+        if (!wasPinned && entry.isFavorite()) {
+            // Moves its row from the history into the pinned section
+            this._moveItemFirst(menuItem);
+        } else {
+            this._updateCache();
+        }
+        this.#showElements();
+    }
+
+    #removeFolder (name) {
+        for (const mItem of this.clipItemsRadioGroup) {
+            if (mItem.entry.getFolder() === name) mItem.entry.setFolder(null);
+        }
+        this._updateCache();
+        this.#showElements();
+    }
+
+    #renameFolder (oldName, newName) {
+        newName = ClipboardEntry.cleanFolderName(newName);
+        if (!newName || newName === oldName) return;
+        // Renaming onto another folder merges the two, whatever the case
+        const lower = newName.toLocaleLowerCase();
+        newName = this.#folderNames().find(existing =>
+            existing !== oldName && existing.toLocaleLowerCase() === lower) ?? newName;
+
+        for (const mItem of this.clipItemsRadioGroup) {
+            if (mItem.entry.getFolder() === oldName) mItem.entry.setFolder(newName);
+        }
+        if (this.#openFolders.has(oldName)) this.#openFolders.add(newName);
+        this._updateCache();
+        this.#showElements();
+    }
+
+    // Opens the menu again after a dialog, with the focus on what was changed
+    #reopenMenu (focusActorFn) {
+        if (this._destroyed) return;
+        const item = focusActorFn?.();
+        if (item) this._focusItemOnOpen = item;
+        this.menu.open();
+    }
+
+    #folderDialog ({ title, text, hint, extraButtons = [], choices = [], onSave, onClose }) {
+        const dialog = new ModalDialog.ModalDialog({ destroyOnClose: true });
+        let done = false;
+        const finish = action => {
+            if (done) return;
+            done = true;
+            try {
+                action?.();
+            } catch (e) {
+                console.error('Clipboard Indicator: folder change failed', e);
+            }
+            dialog.close();
+            onClose();
+        };
+
+        const box = new St.BoxLayout({
+            ...boxLayoutOrientation(true),
+            style: 'spacing: 8px; min-width: 320px;',
+        });
+        box.add_child(new St.Label({ text: title, style_class: 'ci-folder-dialog-title' }));
+
+        if (choices.length > 0) {
+            const list = new St.BoxLayout({
+                ...boxLayoutOrientation(true),
+                style: 'spacing: 4px;',
+                x_expand: true,
+            });
+            for (const choice of choices) {
+                const button = new St.Button({
+                    style_class: 'button ci-folder-choice',
+                    can_focus: true,
+                    x_expand: true,
+                    child: new St.Label({ text: choice.label, x_align: Clutter.ActorAlign.START }),
+                });
+                button.connect('clicked', () => finish(choice.action));
+                list.add_child(button);
+            }
+            const scroll = new St.ScrollView({
+                hscrollbar_policy: St.PolicyType.NEVER,
+                vscrollbar_policy: St.PolicyType.AUTOMATIC,
+                overlay_scrollbars: true,
+                style: 'max-height: 260px;',
+                x_expand: true,
+            });
+            scroll.add_child(list);
+            box.add_child(scroll);
+        }
+
         const textEntry = new St.Entry({
-            text: menuItem.entry.getTag() || '',
-            hint_text: _('Enter tag…'),
+            text: text,
+            hint_text: hint,
             can_focus: true,
             x_expand: true,
-            style: 'min-width: 300px;',
         });
-
-        dialog.contentLayout.add_child(textEntry);
+        textEntry.clutter_text.connect('activate', () => finish(() => onSave(textEntry.get_text())));
+        box.add_child(textEntry);
+        dialog.contentLayout.add_child(box);
 
         dialog.addButton({
-            label: _('Discard'),
-            action: () => {
-                dialog.close();
-                onDialogClose();
-            },
+            label: _('Cancel'),
+            action: () => finish(null),
             key: Clutter.KEY_Escape,
         });
-
+        for (const button of extraButtons) {
+            dialog.addButton({ label: button.label, action: () => finish(button.action) });
+        }
         dialog.addButton({
             label: _('Save'),
-            action: () => {
-                const tag = textEntry.get_text().trim() || null;
-                menuItem.entry.setTag(tag);
-                this._updateTagLabel(menuItem);
-                this._updateCache();
-                dialog.close();
-                onDialogClose();
-            },
+            action: () => finish(() => onSave(textEntry.get_text())),
             default: true,
         });
 
+        this.menu.close();
         dialog.open();
         textEntry.grab_key_focus();
     }
 
-    _updateTagLabel (menuItem) {
-        if (menuItem.tagLabel) {
-            menuItem.actor.remove_child(menuItem.tagLabel);
-            menuItem.tagLabel.destroy();
-            menuItem.tagLabel = null;
-        }
+    #showFolderDialog (menuItem, reopenOnClose = false) {
+        const entry = menuItem.entry;
+        const current = entry.getFolder();
+        const choices = this.#folderNames()
+            .filter(name => name !== current)
+            .map(name => ({ label: name, action: () => this.#setItemFolder(menuItem, name) }));
 
+        this.#folderDialog({
+            title: current ? _('Move to another folder') : _('Add to folder'),
+            text: '',
+            hint: _('New folder name…'),
+            choices,
+            extraButtons: current
+                ? [{ label: _('Remove from folder'), action: () => this.#setItemFolder(menuItem, null) }]
+                : [],
+            // An empty name changes nothing
+            onSave: text => {
+                const name = ClipboardEntry.cleanFolderName(text);
+                if (name) this.#setItemFolder(menuItem, name);
+            },
+            onClose: () => {
+                if (reopenOnClose)
+                    this.#reopenMenu(() => this.clipItemsRadioGroup.find(m => m.entry === entry));
+            },
+        });
+    }
+
+    #showTagDialog (menuItem, reopenOnClose = false) {
+        const entry = menuItem.entry;
+        const current = entry.getTag();
+        this.#folderDialog({
+            title: current ? _('Change tag') : _('Add tag'),
+            text: current ?? '',
+            hint: _('What is this clip?'),
+            extraButtons: current
+                ? [{ label: _('Remove tag'), action: () => this.#setItemTag(menuItem, null) }]
+                : [],
+            onSave: text => this.#setItemTag(menuItem, text),
+            onClose: () => {
+                if (reopenOnClose)
+                    this.#reopenMenu(() => this.clipItemsRadioGroup.find(m => m.entry === entry));
+            },
+        });
+    }
+
+    #setItemTag (menuItem, tag) {
+        menuItem.entry.setTag(tag);
+        this.#updateTagLabel(menuItem);
+        this._updateCache();
+    }
+
+    // Shows the clip's tag as a chip after its text, or removes the chip
+    #updateTagLabel (menuItem) {
         const tag = menuItem.entry.getTag();
-        if (tag) {
+        if (!tag) {
+            menuItem.tagLabel?.destroy();
+            menuItem.tagLabel = null;
+            return;
+        }
+        if (!menuItem.tagLabel) {
             menuItem.tagLabel = new St.Label({
-                text: tag,
                 style_class: 'ci-tag-label',
                 y_align: Clutter.ActorAlign.CENTER,
             });
             menuItem.actor.insert_child_above(menuItem.tagLabel, menuItem.label);
         }
+        menuItem.tagLabel.set_text(tag);
+    }
+
+    #showRenameFolderDialog (name) {
+        let newName = name;
+        this.#folderDialog({
+            title: _('Rename folder'),
+            text: name,
+            hint: _('Folder name…'),
+            onSave: text => {
+                this.#renameFolder(name, text);
+                newName = this.#folderNameFor(text) || name;
+            },
+            onClose: () => this.#reopenMenu(() => this.#folderHeaders.get(newName)),
+        });
     }
 
     #showEditDialog (menuItem, reopenOnClose = false) {

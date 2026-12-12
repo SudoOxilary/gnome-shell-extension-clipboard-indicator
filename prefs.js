@@ -96,7 +96,7 @@ async function recursiveFileOperation(file, callback, cancellable = null) {
 export default class ClipboardIndicatorPreferences extends ExtensionPreferences {
     fillPreferencesWindow (window) {
         window._settings = this.getSettings();
-        const settingsUI = new Settings(window._settings);
+        const settingsUI = new Settings(window._settings, this.metadata.uuid);
         settingsUI.window = window;
 
         const tabs = [
@@ -122,8 +122,9 @@ export default class ClipboardIndicatorPreferences extends ExtensionPreferences 
 }
 
 class Settings {
-    constructor (schema) {
+    constructor (schema, uuid) {
         this.schema = schema;
+        this.#cacheDirectory = `${GLib.get_user_cache_dir()}/${uuid}`;
 
         this.field_size = new Adw.SpinRow({
             title: _("History Size"),
@@ -268,8 +269,8 @@ class Settings {
         });
 
         this.field_show_tag_button = new Adw.SwitchRow({
-            title: _("Tag"),
-            subtitle: _("Show the tag button on each item")
+            title: _("Folder and tag"),
+            subtitle: _("Show the folder and tag buttons on each item")
         });
 
         this.field_paste_button = new Adw.SwitchRow({
@@ -474,7 +475,7 @@ class Settings {
         this.schema.connect(`changed::${PrefsFields.IMPORT_HISTORY_FROM}`, () => this.#onImportDone());
     }
 
-    #cacheDirectory = `${GLib.get_user_cache_dir()}/clipboard-indicator@tudmotu.com`;
+    #cacheDirectory;
     #importDirectory = null;
 
     #showError (message) {
